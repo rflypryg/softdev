@@ -1,0 +1,107 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  nama      String
+  email     String   @unique
+  password  String
+  role      Role     @default(STAFF)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("users")
+}
+
+model Kategori {
+  id        Int      @id @default(autoincrement())
+  nama      String   @unique
+  deskripsi String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  produk Produk[]
+
+  @@map("kategori")
+}
+
+model Supplier {
+  id        Int      @id @default(autoincrement())
+  nama      String
+  kontak    String?
+  alamat    String?
+  email     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  produk     Produk[]
+  stokMasuk  StokMasuk[]
+
+  @@map("supplier")
+}
+
+model Produk {
+  id             Int      @id @default(autoincrement())
+  nama           String
+  kode           String   @unique
+  deskripsi      String?
+  harga          Float
+  stokSaat       Int      @default(0)
+  stokMinimum    Int      @default(5)
+  tanggalKadaluwarsa DateTime?
+  gambar         String?
+  kategoriId     Int
+  supplierId     Int
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  kategori   Kategori  @relation(fields: [kategoriId], references: [id])
+  supplier   Supplier  @relation(fields: [supplierId], references: [id])
+  stokMasuk  StokMasuk[]
+  stokKeluar StokKeluar[]
+
+  @@map("produk")
+}
+
+model StokMasuk {
+  id          Int      @id @default(autoincrement())
+  produkId    Int
+  supplierId  Int
+  jumlah      Int
+  hargaBeli   Float
+  tanggalMasuk DateTime @default(now())
+  keterangan  String?
+  createdAt   DateTime @default(now())
+
+  produk   Produk   @relation(fields: [produkId], references: [id])
+  supplier Supplier @relation(fields: [supplierId], references: [id])
+
+  @@map("stok_masuk")
+}
+
+model StokKeluar {
+  id            Int      @id @default(autoincrement())
+  produkId      Int
+  jumlah        Int
+  alasan        String?
+  tanggalKeluar DateTime @default(now())
+  createdAt     DateTime @default(now())
+
+  produk Produk @relation(fields: [produkId], references: [id])
+
+  @@map("stok_keluar")
+}
+
+enum Role {
+  ADMIN
+  STAFF
+}
