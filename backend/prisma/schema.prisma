@@ -1,6 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
 generator client {
   provider = "prisma-client-js"
 }
@@ -8,100 +5,179 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
-}
-
-model User {
-  id        Int      @id @default(autoincrement())
-  nama      String
-  email     String   @unique
-  password  String
-  role      Role     @default(STAFF)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@map("users")
-}
-
-model Kategori {
-  id        Int      @id @default(autoincrement())
-  nama      String   @unique
-  deskripsi String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  produk Produk[]
-
-  @@map("kategori")
-}
-
-model Supplier {
-  id        Int      @id @default(autoincrement())
-  nama      String
-  kontak    String?
-  alamat    String?
-  email     String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  produk     Produk[]
-  stokMasuk  StokMasuk[]
-
-  @@map("supplier")
-}
-
-model Produk {
-  id             Int      @id @default(autoincrement())
-  nama           String
-  kode           String   @unique
-  deskripsi      String?
-  harga          Float
-  stokSaat       Int      @default(0)
-  stokMinimum    Int      @default(5)
-  tanggalKadaluwarsa DateTime?
-  gambar         String?
-  kategoriId     Int
-  supplierId     Int
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-
-  kategori   Kategori  @relation(fields: [kategoriId], references: [id])
-  supplier   Supplier  @relation(fields: [supplierId], references: [id])
-  stokMasuk  StokMasuk[]
-  stokKeluar StokKeluar[]
-
-  @@map("produk")
-}
-
-model StokMasuk {
-  id          Int      @id @default(autoincrement())
-  produkId    Int
-  supplierId  Int
-  jumlah      Int
-  hargaBeli   Float
-  tanggalMasuk DateTime @default(now())
-  keterangan  String?
-  createdAt   DateTime @default(now())
-
-  produk   Produk   @relation(fields: [produkId], references: [id])
-  supplier Supplier @relation(fields: [supplierId], references: [id])
-
-  @@map("stok_masuk")
-}
-
-model StokKeluar {
-  id            Int      @id @default(autoincrement())
-  produkId      Int
-  jumlah        Int
-  alasan        String?
-  tanggalKeluar DateTime @default(now())
-  createdAt     DateTime @default(now())
-
-  produk Produk @relation(fields: [produkId], references: [id])
-
-  @@map("stok_keluar")
+  directUrl = env("DIRECT_URL")
 }
 
 enum Role {
+  OWNER
   ADMIN
-  STAFF
+}
+
+enum MovementType {
+  STOCK_IN
+  STOCK_OUT
+  ADJUSTMENT
+  OPNAME
+}
+
+enum AdjustmentReason {
+  DAMAGED    // Rusak
+  LOST       // Hilang
+  EXPIRED    // Kedaluwarsa
+  CORRECTION // Salah Input
+  OTHER      // Lainnya
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  name      String
+  role      Role     @default(ADMIN)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  movements       StockMovement[]
+  adjustments     StockAdjustment[]
+  opnames         StockOpname[]
+  activityLogs    ActivityLog[]
+  importLogs      ImportLog[]
+}
+
+model Category {
+  id          String   @id @default(uuid())
+  name        String   // Display name
+  slug        String   @unique // Normalized name for strict matching
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  products Product[]
+}
+
+model Product {
+  id          String   @id @default(uuid())
+  sku         String   @unique
+  name        String
+  description String?
+  imageUrl    String?
+  categoryId  String
+  minStock    Int      @default(0)
+  isActive    Boolean  @default(true) // Soft delete
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  category Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  batches  ProductBatch[]
+  movements StockMovement[]
+}
+
+model ProductBatch {
+  id             String      @id @default(uuid())
+  productId      String
+  batchNumber    String
+  qty            Int         @default(0) // System calculates true current stock based on movements, this is cached
+  expiryDate     DateTime
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  product       Product             @relation(fields: [productId], references: [id], onDelete: Restrict)
+  movements     StockMovement[]
+  adjustments   StockAdjustment[]
+  opnameDetails StockOpnameDetail[]
+
+  @@unique([productId, batchNumber])
+}
+
+model StockMovement {
+  id            String       @id @default(uuid())
+  productId     String
+  batchId       String
+  userId        String
+  type          MovementType
+  qty           Int          // Ledger format: Signed integer. (+) represents IN, (-) represents OUT.
+  referenceId   String?      // Reference to Adjustment/Opname ID if applicable
+  notes         String?
+  createdAt     DateTime     @default(now())
+
+  product Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  batch   ProductBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  user    User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+}
+
+model StockAdjustment {
+  id          String           @id @default(uuid())
+  batchId     String
+  userId      String
+  reason      AdjustmentReason
+  qtyDiff     Int              // Signed integer
+  notes       String?
+  createdAt   DateTime         @default(now())
+
+  batch ProductBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  user  User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+}
+
+model StockOpname {
+  id          String   @id @default(uuid())
+  userId      String
+  opnameDate  DateTime @default(now())
+  status      String   @default("COMPLETED") // DRAFT, COMPLETED
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user    User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  details StockOpnameDetail[]
+}
+
+model StockOpnameDetail {
+  id             String   @id @default(uuid())
+  opnameId       String
+  batchId        String
+  systemQty      Int
+  actualQty      Int
+  qtyDiff        Int      // actualQty - systemQty (Signed integer)
+  adjustmentMade Boolean  @default(false)
+  notes          String?
+
+  opname StockOpname  @relation(fields: [opnameId], references: [id], onDelete: Cascade)
+  batch  ProductBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+}
+
+model Notification {
+  id          String   @id @default(uuid())
+  type        String   // e.g., LOW_STOCK, EXPIRED, NEAR_EXPIRY, ANOMALY
+  title       String
+  message     String
+  isRead      Boolean  @default(false)
+  priority    String   // HIGH, MEDIUM, LOW
+  targetRole  Role?    // If null, send to all or targetUserId
+  targetUserId String?
+  referenceId String?  // ID of product or batch triggering this
+  createdAt   DateTime @default(now())
+}
+
+model ActivityLog {
+  id        String   @id @default(uuid())
+  userId    String
+  action    String   // e.g., PRODUCT_CREATED, SETTINGS_UPDATED
+  details   Json?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ImportLog {
+  id           String   @id @default(uuid())
+  userId       String
+  fileName     String
+  totalRows    Int
+  successRows  Int
+  failedRows   Int
+  errorDetails Json?
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
